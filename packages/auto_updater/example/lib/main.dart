@@ -95,9 +95,8 @@ class _HomePageState extends State<_HomePage> with UpdaterListener {
 
   @override
   void onUpdaterError(UpdaterError? error) {
-    if (kDebugMode) {
-      print('onUpdaterError: $error');
-    }
+    // Download and configuration failures also need diagnostics in Release.
+    debugPrint('onUpdaterError: $error');
   }
 
   @override

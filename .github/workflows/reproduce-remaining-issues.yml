@@ -1,0 +1,58 @@
+name: Reproduce remaining updater issues
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/reproduce-remaining-updater-issues]
+    paths:
+      - .github/workflows/reproduce-remaining-issues.yml
+      - .github/fixtures/remaining_issues/**
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            architecture: x64
+          - runner: windows-11-arm
+            architecture: arm64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          architecture: x64
+          cache: ${{ matrix.architecture == 'x64' }}
+      - name: Select native Dart on Windows Arm64
+        if: matrix.architecture == 'arm64'
+        env:
+          FLUTTER_HOST_ARCH: arm64
+        shell: pwsh
+        run: |
+          $flutterBin = Split-Path (Get-Command flutter).Source
+          Remove-Item "$flutterBin/cache/engine-dart-sdk.stamp" -Force
+          Remove-Item "$flutterBin/cache/windows-sdk.stamp" -Force -ErrorAction SilentlyContinue
+          flutter --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((dart --version 2>&1 | Out-String) -notmatch 'windows_arm64') { throw 'Expected native Dart.' }
+      - name: Reproduce using public pub.dev packages
+        shell: pwsh
+        run: ./.github/fixtures/remaining_issues/run_windows.ps1 -Architecture '${{ matrix.architecture }}'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: remaining-issues-${{ matrix.architecture }}
+          path: |
+            ${{ runner.temp }}/remaining-updater-issues/*.json
+            ${{ runner.temp }}/remaining-updater-issues/*.log
+            ${{ runner.temp }}/remaining-updater-issues/pubspec.lock
+          if-no-files-found: warn
+          retention-days: 14
