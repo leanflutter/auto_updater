@@ -4,6 +4,10 @@
            UpgradeCode="{72C069DB-95B9-481B-8DA9-87409D6CC231}">
     <MajorUpgrade DowngradeErrorMessage="A newer fixture is installed." />
     <MediaTemplate EmbedCab="yes" />
+    <CustomAction Id="FailOnPurpose" Error="Intentional updater reproduction failure." />
+    <InstallExecuteSequence>
+      <Custom Action="FailOnPurpose" Before="InstallInitialize" Condition="FAIL_UPDATE = 1" />
+    </InstallExecuteSequence>
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="INSTALLDIR" Name="LeanFlutterRemainingIssues">
         <Component Id="Marker" Guid="{641F1F58-2951-463E-A25C-900DD47CB5D3}">

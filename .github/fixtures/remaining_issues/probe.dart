@@ -63,9 +63,14 @@ class Probe with UpdaterListener {
   @override
   Future<void> onUpdaterBeforeQuitForUpdate(AppcastItem? item) async {
     events.add('shutdown');
-    if (Platform.isWindows && scenario == 'success') {
+    if (Platform.isWindows &&
+        (scenario == 'success' || scenario == 'msi-failure')) {
       record();
       await ServicesBinding.instance.exitApplication(AppExitType.required);
+    } else if (Platform.isMacOS &&
+        scenario == 'success' &&
+        !finished.isCompleted) {
+      finished.complete();
     }
   }
 }
@@ -123,8 +128,10 @@ Future<void> main() async {
         } else {
           final invalidSignature =
               '${signature.startsWith('A') ? 'B' : 'A'}${signature.substring(1)}';
-          final args = const HtmlEscape(HtmlEscapeMode.attribute)
-              .convert('/qn /norestart /l*v "${env['UPDATER_MSI_LOG'] ?? ''}"');
+          final args = const HtmlEscape(HtmlEscapeMode.attribute).convert(
+            '/qn /norestart /l*v "${env['UPDATER_MSI_LOG'] ?? ''}"'
+            '${scenario == 'msi-failure' ? ' FAIL_UPDATE=1' : ''}',
+          );
           response.headers.contentType = ContentType('application', 'xml');
           response.write('''<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
@@ -141,6 +148,12 @@ sparkle:installerArguments="$args" length="${installer.lengthSync()}" type="appl
         } else if (scenario == 'installer-404') {
           response.statusCode = 404;
         } else {
+          response.headers.contentType = scenario == 'wrong-content-type'
+              ? ContentType.text
+              : ContentType(
+                  'application',
+                  Platform.isWindows ? 'x-msi' : 'zip',
+                );
           response.contentLength = installer.lengthSync();
           await installer.openRead().pipe(response);
           return;
@@ -174,7 +187,9 @@ sparkle:installerArguments="$args" length="${installer.lengthSync()}" type="appl
     if (Platform.isWindows && !scenario.startsWith('check-')) {
       await autoUpdater.checkForUpdatesAndInstall();
     } else {
-      await autoUpdater.checkForUpdates();
+      await autoUpdater.checkForUpdates(
+        inBackground: Platform.isMacOS && !scenario.startsWith('check-'),
+      );
     }
     runApp(
       const Directionality(
@@ -182,24 +197,20 @@ sparkle:installerArguments="$args" length="${installer.lengthSync()}" type="appl
         child: Center(child: Text('Remaining issue reproduction')),
       ),
     );
-    if (Platform.isMacOS && scenario == 'success') {
-      final ready = File(env['UPDATER_READY']!);
-      while (!ready.existsSync() && nativeError == null) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      }
-      if (nativeError != null) throw StateError(nativeError!);
-      if (!events.contains('downloaded')) {
-        throw StateError('Ready dialog appeared without a downloaded event');
-      }
-    } else {
-      await finished.future.timeout(const Duration(seconds: 30));
+    await finished.future.timeout(const Duration(seconds: 30));
+    if (scenario == 'success' &&
+        (!events.contains('downloaded') || !events.contains('shutdown'))) {
+      throw StateError(
+        'The installer did not finish preparing the signed update',
+      );
     }
     await Future<void>.delayed(const Duration(milliseconds: 300));
     final expected = switch (scenario) {
       'feed-404' || 'installer-404' => 'HTTP 404',
       'installer-403' => 'HTTP 403',
       'feed-tls' || 'installer-tls' => 'TLS',
-      'bad-signature' => 'signature',
+      'bad-signature' => Platform.isMacOS ? 'signed' : 'signature',
+      'wrong-content-type' => 'extract',
       'success' || 'check-immediate' || 'check-delayed' => null,
       _ => throw ArgumentError.value(scenario),
     };
@@ -222,6 +233,15 @@ sparkle:installerArguments="$args" length="${installer.lengthSync()}" type="appl
     }
     exit(0);
   } catch (error, stack) {
+    final expectedStartupError = env['UPDATER_EXPECT_STARTUP_ERROR'];
+    if (expectedStartupError != null &&
+        requests.isEmpty &&
+        error.toString().contains(expectedStartupError)) {
+      nativeError = error.toString();
+      events.add('startup-error');
+      record();
+      exit(0);
+    }
     record();
     stderr.writeln('$error\n$stack');
     exit(1);

@@ -386,6 +386,20 @@ HTTPS URL with a certificate trusted by that machine. Verify that the
 appcast's signature was generated from the exact bytes being served and that
 the installed app has the matching public key.
 
+Keep `onUpdaterError` handling enabled in Release builds. A `kDebugMode` guard
+around all error logging hides the diagnostics in the builds users install.
+
+For macOS ZIP updates, serve the archive with `Content-Type: application/zip`
+and preserve its `.zip` filename in any `Content-Disposition` header. Serving
+the same ZIP bytes as `text/plain` can make Foundation save the download with
+a `.zip.txt` suffix, which Sparkle cannot extract. This fails after the update
+has been offered and downloaded. Fix the download server's response headers;
+changing only the appcast enclosure's `type` does not fix the HTTP response.
+
+On macOS, `onUpdaterUpdateDownloaded` reports that the bytes were downloaded.
+Signature validation and extraction can still fail afterward. Continue
+handling `onUpdaterError` after this callback.
+
 ### macOS
 
 Await `setFeedURL` and log any exception from it. Sparkle reports configuration
@@ -401,6 +415,10 @@ app's `Info.plist` contains the expected update configuration.
 Sparkle provides them. For additional signing or installation details, look for
 the Sparkle log category in Console. Redact tokens in logged URLs before
 sharing them.
+
+For a signature error, compare the archive served by the final enclosure URL
+with the file passed to `sign_update`. Repackaging or modifying the archive
+after signing invalidates its signature, even when its filename is unchanged.
 
 For a sandboxed app, enable Sparkle's installer XPC service and add the
 entitlements required by Sparkle to the release configuration.
@@ -483,6 +501,16 @@ fails, add `/l*v` and a writable log path to
 `sparkle:installerArguments` for a test run, then inspect the Windows
 Installer log.
 [Windows Installer command-line options](https://learn.microsoft.com/en-us/windows/win32/msi/command-line-options)
+
+The app's normal exit code confirms its own shutdown, not the installer's
+result. An MSI can fail after the shutdown request and leave the old version
+installed. Inspect the final installation status and the failing action in
+the MSI log. For example, status 1603 is an installer failure; its preceding
+log entries identify why the installation failed.
+
+For a reported TLS failure, check the certificate chain trusted by the
+affected Windows machine, the server name, and the machine's clock. Fix the
+certificate or trust configuration while retaining certificate validation.
 
 WinSparkle's update dialog reads a single release-notes URL per item. To
 localize the notes, serve one appcast per supported locale, each with a single

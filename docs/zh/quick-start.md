@@ -374,6 +374,18 @@ Sparkle 也会隐藏「稍后提醒我」。
 如果 URL 有重定向，请检查最终的 HTTPS 地址和证书是否受到该机器信任。
 确认 appcast 中的签名由实际提供下载的文件生成，并检查已安装应用的公钥是否匹配。
 
+Release 构建也应保留 `onUpdaterError` 的处理。若所有错误日志都放在
+`kDebugMode` 判断中，用户安装的版本就不会输出这些诊断信息。
+
+macOS 的 ZIP 更新包应返回 `Content-Type: application/zip`；如设置了
+`Content-Disposition`，也应保留 `.zip` 文件名。相同的 ZIP 字节若以
+`text/plain` 返回，Foundation 可能将下载文件保存为 `.zip.txt`，导致 Sparkle
+无法解压。这时会先发现更新并完成下载，再报告解压失败。请修改下载服务器的
+响应头；只修改 appcast 中 `enclosure` 的 `type` 并不能修正 HTTP 响应。
+
+macOS 上的 `onUpdaterUpdateDownloaded` 表示文件字节已下载完成，后续签名验证和
+解压仍可能失败。收到该回调后也应继续处理 `onUpdaterError`。
+
 ### macOS
 
 等待 `setFeedURL` 完成，并记录它抛出的异常。Sparkle 会报告启动时的配置错误，
@@ -386,6 +398,9 @@ Sparkle 也会隐藏「稍后提醒我」。
 如果 Sparkle 提供了 HTTP 状态码或底层原生错误码，`onUpdaterError` 会一并返回。
 若需查看更详细的签名或安装信息，请在「控制台」应用中查看 Sparkle 类别的日志。
 分享日志前，请删去 URL 中的令牌。
+
+遇到签名错误时，请比较最终下载地址返回的文件与传给 `sign_update` 的文件。
+签名后重新打包或修改压缩包会使签名失效，即使文件名没有变化。
 
 如应用启用了沙盒，请启用 Sparkle 的安装器 XPC 服务，并在 release 配置中添加
 所需的授权。[Sparkle 沙盒配置文档](https://sparkle-project.org/documentation/sandboxing/)
@@ -459,6 +474,13 @@ Future<void> onUpdaterBeforeQuitForUpdate(AppcastItem? item) async {
 `sparkle:installerArguments` 传入
 `/l*v` 和一个可写的日志路径，再查看 Windows Installer 的日志。
 [Windows Installer 命令行选项](https://learn.microsoft.com/en-us/windows/win32/msi/command-line-options)
+
+应用正常退出仅能证明应用完成了关闭，不能说明安装器已成功升级。
+MSI 可能在应用退出后安装失败，并保留旧版本。请查看 MSI 日志中的最终安装状态
+和失败的操作。例如状态 1603 表示安装失败，具体原因需要查看此前的日志条目。
+
+遇到 TLS 错误时，请检查受影响 Windows 机器信任的证书链、服务器域名和系统时间，
+修正证书或信任配置，并保留证书校验。
 
 WinSparkle 对每个更新项读取一个发行说明 URL。如需本地化发行说明，可以为每种
 语言提供一份 appcast，每个更新项只放一个对应语言的

@@ -73,11 +73,11 @@ try {
     $setup = Start-Process msiexec.exe -PassThru -Wait -ArgumentList ('/i "{0}" /qn /norestart' -f $baseline)
     $installed = Join-Path $env:LOCALAPPDATA 'LeanFlutterRemainingIssues/version.txt'
     if ($setup.ExitCode -ne 0 -or (Get-Content $installed) -ne '1.0.0') { throw 'Baseline MSI installation failed.' }
-    $env:UPDATER_MSI_LOG = Join-Path $workspace 'update-msi.log'
     $failures = @()
     foreach ($case in @('check-immediate', 'check-delayed', 'feed-404', 'installer-403',
-                        'installer-404', 'bad-signature', 'feed-tls', 'installer-tls', 'success')) {
+                        'installer-404', 'bad-signature', 'feed-tls', 'installer-tls', 'msi-failure', 'success')) {
         $env:UPDATER_CASE = $case
+        $env:UPDATER_MSI_LOG = Join-Path $workspace "$case-msi.log"
         $env:UPDATER_RESULT = Join-Path $workspace "$case.json"
         $stdout = Join-Path $workspace "$case.stdout.log"
         $stderr = Join-Path $workspace "$case.stderr.log"
@@ -88,6 +88,17 @@ try {
         if (Test-Path $env:UPDATER_RESULT) { Get-Content $env:UPDATER_RESULT }
         Get-Content $stderr -ErrorAction SilentlyContinue
         if ($process.ExitCode -ne 0) { $failures += "$case exited with $($process.ExitCode)" }
+        if ($case -eq 'msi-failure') {
+            $failedAsExpected = $false
+            for ($attempt = 0; $attempt -lt 30; $attempt++) {
+                $failedAsExpected = Select-String -LiteralPath $env:UPDATER_MSI_LOG -Pattern 'Installation success or error status: 1603' -Quiet -ErrorAction SilentlyContinue
+                if ($failedAsExpected) { break }
+                Start-Sleep -Seconds 1
+            }
+            if (!$failedAsExpected -or (Get-Content $installed) -ne '1.0.0') {
+                $failures += 'The failing MSI did not leave the baseline installed with status 1603'
+            }
+        }
     }
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
         $version = Get-Content $installed -ErrorAction SilentlyContinue
