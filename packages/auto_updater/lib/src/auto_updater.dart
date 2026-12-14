@@ -83,14 +83,61 @@ class AutoUpdater {
     return _platform.setFeedURL(feedUrl);
   }
 
-  /// Asks the server whether there is an update. You must call setFeedURL before using this API.
+  /// Sets additional Sparkle channels allowed on macOS.
+  ///
+  /// Updates on the default channel are always eligible. Pass an empty list
+  /// to restore the default channel selection.
+  Future<void> setAllowedChannels(List<String> channels) {
+    return _platform.setAllowedChannels(channels);
+  }
+
+  static final _invalidHeaderName = RegExp(r"[^!#$%&'*+.^_\x60|~0-9A-Za-z-]");
+  static final _invalidHeaderValue = RegExp(r'[\x00-\x08\x0A-\x1F\x7F]');
+
+  /// Replaces the custom HTTP headers used by the updater.
+  ///
+  /// Configure headers before calling [setFeedURL]. Pass an empty map to
+  /// clear them. The native updater can send these headers to both the feed
+  /// and the URLs referenced by it.
+  Future<void> setHttpHeaders(Map<String, String> headers) async {
+    final normalized = <String, String>{};
+    for (final MapEntry(:key, :value) in headers.entries) {
+      if (key.isEmpty || _invalidHeaderName.hasMatch(key)) {
+        throw ArgumentError('Invalid HTTP header name');
+      }
+      if (_invalidHeaderValue.hasMatch(value)) {
+        throw ArgumentError('Invalid HTTP header value');
+      }
+      normalized[key.toLowerCase()] = value;
+    }
+    await _platform.setHttpHeaders(normalized);
+  }
+
+  /// Checks for updates after [setFeedURL] has been called.
+  ///
+  /// Set [inBackground] to true for a background check. On macOS, foreground
+  /// checks can offer skipped versions again, while background checks honor
+  /// the user's choice to skip.
   Future<void> checkForUpdates({bool? inBackground}) {
     return _platform.checkForUpdates(inBackground: inBackground);
+  }
+
+  /// On Windows, checks for and installs an update with progress UI.
+  ///
+  /// Call [setFeedURL] first. WinSparkle skips its update confirmation prompt.
+  /// The return value indicates only that the check has been started.
+  Future<void> checkForUpdatesAndInstall() {
+    return _platform.checkForUpdatesAndInstall();
   }
 
   /// Sets the auto update check interval, default 86400, minimum 3600, 0 to disable update
   Future<void> setScheduledCheckInterval(int interval) {
     return _platform.setScheduledCheckInterval(interval);
+  }
+
+  /// Returns the last update check time in UTC, or null if there was no check.
+  Future<DateTime?> getLastCheckTime() {
+    return _platform.getLastCheckTime();
   }
 }
 

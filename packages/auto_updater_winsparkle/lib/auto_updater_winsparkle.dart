@@ -10,6 +10,9 @@ import 'package:winsparkle/winsparkle.dart';
 
 typedef _PostCObject =
     Pointer<NativeFunction<Int8 Function(Int64, Pointer<Dart_CObject>)>>;
+typedef _NativeCallback = Pointer<NativeFunction<Void Function()>>;
+typedef _ErrorDetailsCallback =
+    Pointer<NativeFunction<Void Function(Pointer<Utf8>)>>;
 
 class AutoUpdaterWinSparkle extends AutoUpdaterPlatform {
   static void registerWith() {
@@ -17,17 +20,19 @@ class AutoUpdaterWinSparkle extends AutoUpdaterPlatform {
   }
 
   final _events = StreamController<Map<Object?, Object?>>.broadcast();
-  late final _updater = loadWinSparkle();
-  late final _eventBridge = DynamicLibrary.open(
-    File(Platform.resolvedExecutable).parent.uri
-        .resolve('auto_updater_winsparkle_plugin.dll')
-        .toFilePath(),
-  );
+  late final _appDirectory = File(Platform.resolvedExecutable).parent.uri;
+  late final _winSparkle = _openLibrary('WinSparkle.dll');
+  late final _updater = WinSparkle(_winSparkle);
+  late final _eventBridge = _openLibrary('auto_updater_winsparkle_plugin.dll');
   late final _setEventPort = _eventBridge
       .lookupFunction<
         Void Function(Int64, _PostCObject),
         void Function(int, _PostCObject)
       >('auto_updater_set_event_port');
+  static const _downloadedCallbackSymbol =
+      'auto_updater_winsparkle_set_downloaded_callback';
+  static const _errorDetailsCallbackSymbol =
+      'auto_updater_winsparkle_set_error_details_callback';
 
   RawReceivePort? _eventPort;
   AppLifecycleListener? _lifecycle;
@@ -52,6 +57,19 @@ class AutoUpdaterWinSparkle extends AutoUpdaterPlatform {
   }
 
   @override
+  Future<void> setHttpHeaders(Map<String, String> headers) async {
+    using((arena) {
+      _updater.win_sparkle_clear_http_headers();
+      for (final MapEntry(:key, :value) in headers.entries) {
+        _updater.win_sparkle_set_http_header(
+          key.toNativeUtf8(allocator: arena).cast(),
+          value.toNativeUtf8(allocator: arena).cast(),
+        );
+      }
+    });
+  }
+
+  @override
   Future<void> checkForUpdates({bool? inBackground}) async {
     _listenForNativeEvents();
     if (inBackground ?? false) {
@@ -63,19 +81,50 @@ class AutoUpdaterWinSparkle extends AutoUpdaterPlatform {
   }
 
   @override
+  Future<void> checkForUpdatesAndInstall() async {
+    if (!_initialized) {
+      throw StateError('Call setFeedURL before checkForUpdatesAndInstall().');
+    }
+    _updater.win_sparkle_check_update_with_ui_and_install();
+    _emit('checking-for-update');
+  }
+
+  @override
   Future<void> setScheduledCheckInterval(int interval) async {
     _updater.win_sparkle_set_update_check_interval(interval);
+  }
+
+  @override
+  Future<DateTime?> getLastCheckTime() async {
+    final seconds = _updater.win_sparkle_get_last_check_time();
+    if (seconds == -1) return null;
+
+    return DateTime.fromMillisecondsSinceEpoch(
+      seconds * Duration.millisecondsPerSecond,
+      isUtc: true,
+    );
   }
 
   void _listenForNativeEvents() {
     if (_eventPort != null) return;
 
-    final port = RawReceivePort(_emit)..keepIsolateAlive = false;
+    final port = RawReceivePort(_handleNativeEvent)..keepIsolateAlive = false;
     _setEventPort(port.sendPort.nativePort, NativeApi.postCObject);
     _eventPort = port;
     _lifecycle = AppLifecycleListener(onDetach: _detach);
 
-    _updater.win_sparkle_set_error_callback(_callback('error'));
+    if (_winSparkle.providesSymbol(_errorDetailsCallbackSymbol)) {
+      final setErrorDetailsCallback = _winSparkle
+          .lookupFunction<
+            Void Function(_ErrorDetailsCallback),
+            void Function(_ErrorDetailsCallback)
+          >(_errorDetailsCallbackSymbol);
+      setErrorDetailsCallback(
+        _eventBridge.lookup('auto_updater_on_error_details'),
+      );
+    } else {
+      _updater.win_sparkle_set_error_callback(_callback('error'));
+    }
     _updater.win_sparkle_set_shutdown_request_callback(
       _callback('shutdown_request'),
     );
@@ -88,9 +137,21 @@ class AutoUpdaterWinSparkle extends AutoUpdaterPlatform {
     _updater.win_sparkle_set_update_cancelled_callback(
       _callback('update_cancelled'),
     );
+    if (_winSparkle.providesSymbol(_downloadedCallbackSymbol)) {
+      final setDownloadedCallback = _winSparkle
+          .lookupFunction<
+            Void Function(_NativeCallback),
+            void Function(_NativeCallback)
+          >(_downloadedCallbackSymbol);
+      setDownloadedCallback(_callback('update_downloaded'));
+    }
   }
 
-  Pointer<NativeFunction<Void Function()>> _callback(String name) {
+  DynamicLibrary _openLibrary(String name) {
+    return DynamicLibrary.open(_appDirectory.resolve(name).toFilePath());
+  }
+
+  _NativeCallback _callback(String name) {
     return _eventBridge.lookup('auto_updater_on_$name');
   }
 
@@ -106,5 +167,17 @@ class AutoUpdaterWinSparkle extends AutoUpdaterPlatform {
 
   void _emit(String type) {
     _events.add({'type': type});
+  }
+
+  void _handleNativeEvent(Object? event) {
+    switch (event) {
+      case String type:
+        _emit(type);
+      case ['error', final String message]:
+        _events.add({
+          'type': 'error',
+          'data': {'error': message},
+        });
+    }
   }
 }

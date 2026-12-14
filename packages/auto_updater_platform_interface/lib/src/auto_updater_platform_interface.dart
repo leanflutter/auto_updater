@@ -30,9 +30,26 @@ abstract class AutoUpdaterPlatform extends PlatformInterface {
     throw UnimplementedError('setFeedURL() has not been implemented.');
   }
 
+  /// Replaces the custom headers used by the native updater.
+  Future<void> setHttpHeaders(Map<String, String> headers) async {
+    throw UnimplementedError('setHttpHeaders() has not been implemented.');
+  }
+
+  /// Sets the additional appcast channels accepted by the updater.
+  Future<void> setAllowedChannels(List<String> channels) async {
+    throw UnsupportedError('setAllowedChannels() is available on macOS.');
+  }
+
   /// Asks the server whether there is an update. You must call setFeedURL before using this API.
   Future<void> checkForUpdates({bool? inBackground}) async {
     throw UnimplementedError('checkForUpdates() has not been implemented.');
+  }
+
+  /// Checks for and installs updates without a separate confirmation prompt.
+  Future<void> checkForUpdatesAndInstall() async {
+    throw UnsupportedError(
+      'checkForUpdatesAndInstall() is available on Windows.',
+    );
   }
 
   /// Sets the auto update check interval, default 86400, minimum 3600, 0 to disable update
@@ -40,6 +57,11 @@ abstract class AutoUpdaterPlatform extends PlatformInterface {
     throw UnimplementedError(
       'setScheduledCheckInterval() has not been implemented.',
     );
+  }
+
+  /// Returns the last update check time in UTC, or null if there was no check.
+  Future<DateTime?> getLastCheckTime() async {
+    throw UnimplementedError('getLastCheckTime() has not been implemented.');
   }
 }
 
