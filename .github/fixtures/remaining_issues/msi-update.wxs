@@ -1,0 +1,21 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="LeanFlutter WinSparkle MSI Fixture" Manufacturer="LeanFlutter"
+           Version="$(var.Version)" Scope="perUser"
+           UpgradeCode="{72C069DB-95B9-481B-8DA9-87409D6CC231}">
+    <MajorUpgrade DowngradeErrorMessage="A newer fixture is installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLDIR" Name="LeanFlutterRemainingIssues">
+        <Component Id="Marker" Guid="{641F1F58-2951-463E-A25C-900DD47CB5D3}">
+          <File Source="$(var.Marker)" Name="version.txt" />
+          <RemoveFolder Id="RemoveInstallDir" On="uninstall" />
+          <RegistryValue Root="HKCU" Key="Software\LeanFlutter\RemainingIssuesMsiFixture"
+                         Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Main">
+      <ComponentRef Id="Marker" />
+    </Feature>
+  </Package>
+</Wix>
