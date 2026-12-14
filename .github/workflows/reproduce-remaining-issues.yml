@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   push:
     branches: [codex/reproduce-remaining-updater-issues]
+    paths:
+      - .github/workflows/reproduce-remaining-issues.yml
+      - .github/fixtures/remaining_issues/**
 
 permissions:
   contents: read

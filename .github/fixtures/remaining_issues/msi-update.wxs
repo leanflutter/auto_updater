@@ -6,7 +6,7 @@
     <MediaTemplate EmbedCab="yes" />
     <CustomAction Id="FailOnPurpose" Error="Intentional updater reproduction failure." />
     <InstallExecuteSequence>
-      <Custom Action="FailOnPurpose" Before="InstallInitialize" Condition="FAIL_UPDATE = 1" />
+      <Custom Action="FailOnPurpose" Before="RemoveExistingProducts" Condition="FAIL_UPDATE = 1" />
     </InstallExecuteSequence>
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="INSTALLDIR" Name="LeanFlutterRemainingIssues">
